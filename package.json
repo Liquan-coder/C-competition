@@ -1,0 +1,16 @@
+{
+  "name": "box-battle",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "bank": "node scripts/build-bank.mjs",
+    "dev": "wrangler dev --port 8787",
+    "test": "node test/quiz.test.mjs",
+    "test:play": "node test/play.mjs",
+    "deploy": "npm run bank && npm test && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  }
+}
