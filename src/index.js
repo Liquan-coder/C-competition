@@ -9,6 +9,13 @@ const sameSite = (req, url) => { const o = req.headers.get('origin'); try { retu
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === '/api/practice' && req.method === 'POST') {
+      if (!sameSite(req, url)) return json({ error: '來源不對' }, 403);
+      let b = {}; try { b = JSON.parse((await req.text()).slice(0, 500)) || {}; } catch {}
+      const cfg = cleanCfg({ mode: '1v1', units: b.units, count: b.count }, { mode: '1v1', units: [0, 1], count: 5 });
+      const qs = drawMatch(cfg.units, cfg.count, []);
+      return json({ qs: qs.map(q => ({ pub: q.pub, key: q.key, why: q.why, accept: q.accept || null })) });
+    }
     if (url.pathname === '/api/room' && req.method === 'POST') {
       if (!sameSite(req, url)) return json({ error: '來源不對' }, 403);
       let b = {}; try { b = JSON.parse((await req.text()).slice(0, 500)) || {}; } catch {}
