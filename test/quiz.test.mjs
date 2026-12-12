@@ -15,7 +15,7 @@ for (const b of B) for (let i = 0; i < 80; i++) {
   if (p.k === 'table') { assert.ok(q.key.every(v => p.vals.includes(v)), b.key); assert.ok(p.rows.flat().every(c => c === null || c[0] !== '?')); }
   for (const bad of [null, undefined, {}, [], 'x'.repeat(9999), -1, 1e9, [[]], { length: 3 }]) assert.ok(grade(q, bad) < 1);
 }
-for (const units of [[0], [1], [2], [3], [0, 1], [0, 1, 2, 3]]) for (const n of [5, 8]) {
+for (const units of [[0], [1], [2], [3], [4], [0, 1], [0, 1, 2, 3, 4]]) for (const n of [5, 8]) {
   const used = [];
   for (let i = 0; i < 200; i++) {
     const m = drawMatch(units, n, used); assert.equal(m.length, n);

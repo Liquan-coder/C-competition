@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s), app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = (box, k, v) => { try { if (v === undefined) return JSON.parse(box().getItem(k)); if (v === null) box().removeItem(k); else box().setItem(k, JSON.stringify(v)); } catch { return null; } };
 const LS = () => localStorage, SS = () => sessionStorage;
-const UNITS = ['變數', 'for 迴圈', '陣列和 string', '密碼特務'], EMO = ['厲害！', '加油', '哇！', '再來啊'];
+const UNITS = ['變數', 'for 迴圈', '陣列和 string', '密碼特務', 'if 和布林'], EMO = ['厲害！', '加油', '哇！', '再來啊'];
 const TEAM = ['藍隊', '橘隊'], LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const STAGES = [
   { id: 'intro', badge: '新手推薦', title: '新手綜合試玩', desc: '變數與迴圈混合 5 題，快速體驗所有題型', units: [0, 1], count: 5, accent: 'gold' },
@@ -11,6 +11,7 @@ const STAGES = [
   { id: 'u1', badge: '關卡 2', title: 'for 迴圈挑戰', desc: '迴圈次數、累加邏輯與抓錯練習', units: [1], count: 5, accent: 'teal' },
   { id: 'u2', badge: '關卡 3', title: '陣列和 string', desc: '索引位置、字串長度與陣列操作', units: [2], count: 5, accent: 'purple' },
   { id: 'u3', badge: '關卡 4', title: '密碼特務', desc: '綜合邏輯推理與實戰解密關卡', units: [3], count: 5, accent: 'orange' },
+  { id: 'u4', badge: '關卡 5', title: 'if 和布林', desc: '條件判斷、&& 和 ||、取餘數與布林開關', units: [4], count: 5, accent: 'pink' },
 ];
 
 /* guest account: name and picture stay on this device; the id lives per tab, so two tabs can play each other */

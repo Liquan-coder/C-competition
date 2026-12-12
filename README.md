@@ -15,7 +15,7 @@ C++ 搶答對戰網站。訪客取個名字就能玩，開房間得到 4 位數�
 ## 檔案
 - `src/index.js`：開房間和房間伺服器（每間房一個 Durable Object）。時間、答案、分數都在這裡，瀏覽器拿不到答案。
 - `src/quiz.js`：抽題、批改、計分。每題秒數在 `SECONDS`。
-- `src/extra.js`：對戰專用的「點出哪一行」題目，直接往後加就好。
+- `src/extra.js`：對戰專用的題目（`LINES` 是「點出哪一行」，`MORE` 是其他題型，照 oscar 班講義出的），直接往後加，`npm test` 會檢查每一題。
 - `src/bank.gen.js`：自動產生，不要手改。
 - `public/`：網頁畫面。
 

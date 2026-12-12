@@ -1,8 +1,8 @@
 // Question bank, drawing a match, hiding answers, grading. No network code here, so it can be tested in Node.
 import { buildTopic } from './bank.gen.js';
-import { LINES } from './extra.js';
+import { LINES, MORE } from './extra.js';
 
-export const UNITS = ['變數', 'for 迴圈', '陣列和 string', '密碼特務'];
+export const UNITS = ['變數', 'for 迴圈', '陣列和 string', '密碼特務', 'if 和布林'];
 export const SECONDS = { choice: 25, line: 25, fill: 30, order: 35, table: 40, sort: 40 };
 const KINDS = ['choice', 'fill', 'table', 'sort', 'order'];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -14,8 +14,9 @@ export function bank() {
   if (BANK) return BANK;
   const list = [], seen = new Set();
   let order = 0;
-  buildTopic().units.forEach((u, unit) => {
-    u.nodes.forEach(n => n.steps.forEach(d => {
+  const topic = buildTopic().units;
+  UNITS.forEach((_, unit) => {
+    (topic[unit] ? topic[unit].nodes : []).forEach(n => n.steps.forEach(d => {
       const s = d.gen ? d.gen() : d;
       if (!KINDS.includes(s.k)) return;                     // cards, guides, pairs… are too slow for a battle
       if (s.k === 'table' && tableCost(s) > 16) return;     // big trace tables too
@@ -25,6 +26,7 @@ export function bank() {
       list.push({ key: unit + '/' + (d.gen ? 'g' + order : d.q), unit, order: order++, k: s.k, make: () => (d.gen ? d.gen() : d) });
     }));
     LINES.filter(l => l[0] === unit).forEach(l => list.push({ key: unit + '/' + l[2].join('|'), unit, order: order++, k: 'line', make: () => ({ k: 'line', q: l[1], lines: l[2], a: l[3], why: l[4] }) }));
+    MORE.filter(m => m[0] === unit).forEach(([, s]) => list.push({ key: unit + '/x/' + s.q, unit, order: order++, k: s.k, make: () => s }));
   });
   return (BANK = list);
 }
