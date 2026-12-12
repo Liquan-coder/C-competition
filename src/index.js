@@ -43,7 +43,7 @@ function cleanCfg(b, old = { mode: '1v1', units: [0, 1], count: 5 }) {
 }
 const cleanName = s => [...String(s ?? '').replace(/[\p{C}<>]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, 10).join('') || '訪客';
 
-const READY = 3500, REVEAL_OK = 5000, REVEAL_WRONG = 11000, IDLE = 20 * 60e3, GRACE = 400;
+const READY = 3500, IDLE = 20 * 60e3, GRACE = 400;
 
 export class Room extends DurableObject {
   constructor(ctx, env) {
@@ -114,6 +114,7 @@ export class Room extends DurableObject {
     // Outside a match an empty seat is given up at once; during one it is kept so the player can come back.
     if (!p.host && (!this.playing() || p.team < 0)) g.players = g.players.filter(x => x !== p);
     if (g.phase === 'q' && this.everyone(x => g.ans[x.pid])) return this.reveal();
+    if (g.phase === 'reveal' && this.everyone(x => g.next.includes(x.pid))) return this.advance();   // the last one still reading left
     await this.save();
     this.sync();
   }
@@ -160,7 +161,8 @@ export class Room extends DurableObject {
   /* ---------- match ---------- */
   fighters() { return this.g.players.filter(p => p.team >= 0); }
   everyone(f) { const on = this.fighters().filter(p => p.on); return on.length > 0 && on.every(f); }
-  async phase(name, ms) { const g = this.g; g.phase = name; g.total = ms; g.deadline = Date.now() + ms; await this.save(); await this.ctx.storage.setAlarm(g.deadline + (name === 'q' ? GRACE : 0)); this.sync(); }
+  /* ms = 0 means no clock: the phase only ends when players act (the reveal waits for everyone's 「看懂了」). */
+  async phase(name, ms) { const g = this.g; g.phase = name; g.total = ms; g.deadline = ms ? Date.now() + ms : 0; await this.save(); await this.ctx.storage.setAlarm(ms ? g.deadline + (name === 'q' ? GRACE : 0) : Date.now() + IDLE); this.sync(); }
 
   async start() {
     const g = this.g;
@@ -186,15 +188,13 @@ export class Room extends DurableObject {
   async reveal() {
     const g = this.g;
     if (g.phase !== 'q') return;
-    let wrong = false;
     this.fighters().forEach(p => {
       const a = g.ans[p.pid];
       if (a) { p.score += a.gain; if (a.frac === 1) p.right++; }
-      if (!a || a.frac < 1) wrong = true;
       p.log.push(a ? { ok: a.frac === 1, gain: a.gain, ms: a.ms } : { ok: false, gain: 0, ms: null });
     });
     g.next = [];
-    return this.phase('reveal', wrong ? REVEAL_WRONG : REVEAL_OK);
+    return this.phase('reveal', 0);
   }
 
   async advance() {
@@ -211,7 +211,7 @@ export class Room extends DurableObject {
   async alarm() {
     const g = this.g;
     if (!g) return;
-    if (this.playing()) {
+    if (this.playing() && g.deadline) {
       if (Date.now() < g.deadline - 20) return this.ctx.storage.setAlarm(g.deadline);
       return g.phase === 'q' ? this.reveal() : this.advance();
     }

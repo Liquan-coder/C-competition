@@ -428,6 +428,7 @@ function waitText() { const l = S.players.filter(p => p.team >= 0 && p.on && !p.
 function tick() {
   const s = $('#sec'); if (!s || (!S && !solo)) return;
   if (solo && solo.rev) return;
+  if (!solo && S.phase === 'reveal') { s.textContent = '✓'; $('#mid').classList.remove('hot'); return; }   // no clock while reading the answer
   const n = Math.max(0, Math.ceil((until - performance.now()) / 1000));
   if (s.textContent !== String(n)) {
     s.textContent = n;
