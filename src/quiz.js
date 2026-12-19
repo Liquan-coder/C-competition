@@ -87,3 +87,42 @@ export function points(frac, leftShare, last) {
   const p = frac === 1 ? 100 + Math.round(50 * Math.max(0, Math.min(1, leftShare))) : Math.max(0, Math.round(120 * (frac - 0.5)));
   return last ? p * 2 : p;
 }
+
+/* ---------- fights (2v2 and the boss): what one round's answers do ---------- */
+/* Each entry: { role, frac, gain }. role: 'a' attacks, 'd' guards, 'ad' does both (no teammate around), '' just came back. */
+const all1 = l => l.length > 0 && l.every(x => x.frac === 1);
+
+/* 2v2. The attacker's points hurt the other team. A right guard halves the attacker's hit. Both right = an extra hit nobody can block. */
+export function clash(teams, last) {
+  const x = last ? 2 : 1;
+  return teams.map((l, t) => {
+    const foe = teams[1 - t], atk = l.filter(p => p.role.includes('a')).reduce((s, p) => s + p.gain, 0);
+    const blocked = atk > 0 && foe.some(p => p.role.includes('d') && p.frac === 1);
+    const combo = all1(l) ? (l.length > 1 ? 50 : 25) * x : 0;   // a lone player gets a smaller one, since no teammate can join in
+    return { atk, blocked, combo, dmg: (blocked ? Math.round(atk / 2) : atk) + combo };
+  });
+}
+export const teamHp = count => 150 * (count + 1);
+
+/* Boss. Everyone attacks (average points, so any party size is fair); every wrong answer lets the boss hit back. */
+export const raidHp = count => 85 * (count + 1);
+export const charging = round => round % 3 === 2;                // every third question is the boss's big move
+export function raid(l, { count, charge, rage }, last) {
+  if (!l.length) return { atk: 0, combo: 0, broke: false, dmg: 0, hurt: 0 };
+  const perfect = all1(l), atk = Math.round(l.reduce((s, p) => s + p.gain, 0) / l.length);
+  const combo = perfect && l.length > 1 ? 30 * (last ? 2 : 1) : 0, broke = perfect && charge;
+  const wrong = l.reduce((s, p) => s + 1 - p.frac, 0) / l.length, base = 150 / count * (charge ? 2 : 1) * (rage ? 1.3 : 1);
+  return { atk, combo, broke, dmg: atk + combo + (broke ? 40 : 0), hurt: Math.round(base * wrong) };
+}
+
+/* A player's answer as plain text, for showing it to a teammate. Built from the question, never from raw input (except fill). */
+export function describe(q, a) {
+  const p = q.pub, k = p.k;
+  if (k === 'choice') return p.o[a] === undefined ? '' : '選 ' + 'ABCDEF'[a];
+  if (k === 'line') return p.lines[a] === undefined ? '' : `第 ${a + 1} 行`;
+  if (k === 'fill') return typeof a === 'string' ? a.slice(0, 40) : '';
+  if (!Array.isArray(a)) return '';
+  if (k === 'order') return a.slice(0, p.n).map(i => p.bank[i] ?? '?').join(' ');
+  if (k === 'table') return a.slice(0, q.key.length).map(v => p.vals.includes(v) ? v : '?').join('、');
+  return a.slice(0, q.key.length).map((j, i) => `${i + 1}. ${p.cats[j] ?? '?'}`).join('　');
+}

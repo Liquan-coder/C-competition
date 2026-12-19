@@ -4,18 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>盒子對決</title>
-<meta name="description" content="C++ 搶答對戰：開房間、輸入房號，1 對 1 或 2 對 2。">
-<meta name="theme-color" content="#2457f5">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%232457f5' d='M0 0h20L12 32H0z'/%3E%3Cpath fill='%23ff6a13' d='M20 0h12v32H12z'/%3E%3C/svg%3E">
+<meta name="description" content="C++ 搶答對戰：開房間、輸入房號，1 對 1、2 對 2，或一起打魔王。">
+<meta name="theme-color" content="#0a0f16">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2319b8ff' d='M0 0h20L12 32H0z'/%3E%3Cpath fill='%23ff2f6d' d='M20 0h12v32H12z'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@700;800&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@500;700;900&display=swap">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+TC:wght@500;700;900&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="net" role="status" hidden>連線斷了，正在重新連線…</div>
 <main id="app"></main>
 <div id="toast" role="alert"></div>
+<div id="live"><div id="floats" aria-hidden="true"></div><div id="feed" role="log" aria-label="觀戰留言"></div></div>
+<form id="bar" hidden></form>
+<script src="bosses.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

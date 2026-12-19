@@ -1,30 +1,6 @@
 // Drives two real browser pages through solo trial + a whole multiplayer match by clicking. Usage: node test/ui.mjs <screenshot dir>
-import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-const OUT = process.argv[2], BASE = process.env.BASE || 'http://localhost:8787', sleep = ms => new Promise(r => setTimeout(r, ms));
-const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'bb-'));
-const ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=9333', '--user-data-dir=' + prof, 'about:blank'], { stdio: 'ignore' });
-const errs = [], over = new Set();
-async function page(w, h, mobile) {
-  let t; for (let i = 0; i < 40 && !t; i++) { try { t = await (await fetch('http://127.0.0.1:9333/json/new?about:blank', { method: 'PUT' })).json(); } catch { await sleep(250); } }
-  const ws = new WebSocket(t.webSocketDebuggerUrl), wait = {}; let n = 0; await new Promise(r => ws.onopen = r);
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) wait[m.id](m.result || m); if (m.method === 'Runtime.exceptionThrown') errs.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); };
-  const cmd = (method, params = {}) => new Promise(r => { wait[++n] = r; ws.send(JSON.stringify({ id: n, method, params })); });
-  await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
-  const p = { ev: async x => (await cmd('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true })).result?.value, go: async u => { await cmd('Page.navigate', { url: u }); await sleep(900); },
-    shot: async (name, full) => { const wide = await p.ev('document.documentElement.scrollWidth-innerWidth'); if (wide > 0) over.add(name + ':' + wide); const r = await cmd('Page.captureScreenshot', { format: 'png', captureBeyondViewport: !!full }); fs.writeFileSync(path.join(OUT, name + '.png'), Buffer.from(r.data, 'base64')); },
-    click: s => p.ev(`(()=>{const b=document.querySelector(${JSON.stringify(s)});if(!b||b.disabled)return false;b.click();return true})()`),
-    until: async (x, what) => { for (let i = 0; i < 400; i++) { if (await p.ev(x)) return; await sleep(100); } throw new Error('timeout ' + what + ' / ' + await p.ev('document.body.innerText.slice(0,300)')); } };
-  return p;
-}
-const ANSWER = `(()=>{const q=activeQ(),c=s=>document.querySelectorAll(s),ok=document.querySelector('#ok');
- if(!ok||!ok.disabled)throw new Error('confirm button should start disabled for '+q.k);
- if(q.k==='choice'||q.k==='line'){const items=c('[data-i]');items[0].click();if(!solo&&sent)throw new Error('submitted without confirm for '+q.k);if(items.length>1)items[1].click();items[Math.random()*items.length|0].click();}
- if(q.k==='fill'){const f=document.querySelector('#fi');f.value='4';f.oninput()}
- if(q.k==='table')c('[data-c]').forEach(b=>{b.click();if(Math.random()<.5)b.click()});
- if(q.k==='sort')q.items.forEach((_,i)=>c('[data-s="'+i+'"]')[Math.random()*q.cats.length|0].click());
- if(q.k==='order')for(let i=0;i<q.n;i++)document.querySelector('[data-b]:not(.used)').click();
- if(ok.disabled)throw new Error('send stays disabled for '+q.k);
- ok.click();return q.k})()`;
+import { browser, sleep, BASE, ANSWER } from './browser.mjs';
+const { page, errs, over, close } = browser(9333, process.argv[2]);
 try {
   const a = await page(390, 844, true), b = await page(1100, 800, false);
   // 1. Landing Hub (mobile + desktop)
@@ -82,5 +58,5 @@ try {
   if (!(await b.ev(`document.querySelector('.sides .side').classList.contains('t1')`))) throw new Error('player B should see own team on left in end screen');
   await a.ev(`document.querySelectorAll('details').forEach((d,i)=>d.open=i<3)`); await a.shot('08-end', true); await b.shot('09-end-wide');
   await a.click('#ag'); await b.until(`S.phase==='ready'`, 'rematch'); console.log('kinds seen:', seen.join(' '), '| page errors:', errs, '| sideways overflow:', [...over]);
-} finally { ch.kill(); await sleep(500); fs.rmSync(prof, { recursive: true, force: true }); }
+} finally { await close(); }
 process.exit(errs.length || over.size ? 1 : 0);

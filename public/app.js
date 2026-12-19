@@ -4,7 +4,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const store = (box, k, v) => { try { if (v === undefined) return JSON.parse(box().getItem(k)); if (v === null) box().removeItem(k); else box().setItem(k, JSON.stringify(v)); } catch { return null; } };
 const LS = () => localStorage, SS = () => sessionStorage;
 const UNITS = ['變數', 'for 迴圈', '陣列和 string', '密碼特務', 'if 和布林'], EMO = ['厲害！', '加油', '哇！', '再來啊'];
-const TEAM = ['藍隊', '橘隊'], LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+const CHEER = ['👏', '🔥', '😂', '😱', '❤️', '💪'];
+const teamName = t => S && S.mode === 'boss' ? '勇者隊' : ['藍隊', '紅隊'][t];
+const ROLE = { a: ['⚔️', '攻擊手'], d: ['🛡️', '守護者'], ad: ['⚔️🛡️', '攻擊＋守護'] }, LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const STAGES = [
   { id: 'intro', badge: '新手推薦', title: '新手綜合試玩', desc: '變數與迴圈混合 5 題，快速體驗所有題型', units: [0, 1], count: 5, accent: 'gold' },
   { id: 'u0', badge: '關卡 1', title: '變數入門', desc: '變數賦值、運算順序與數值追蹤', units: [0], count: 5, accent: 'blue' },
@@ -20,6 +22,7 @@ const me = { name: '', av: Math.random() * 8 | 0, wins: 0, games: 0, ...store(LS
 if (!me.name) me.name = '訪客' + (100 + Math.random() * 900 | 0);
 const saveMe = () => store(LS, 'bb-me', me);
 const soloRec = { ...(store(LS, 'bb-solo') || {}) };
+const slain = { ...(store(LS, 'bb-boss') || {}) };   // bosses beaten on this device, by unit
 const saveSolo = () => store(LS, 'bb-solo', soloRec);
 const totalStars = () => STAGES.reduce((n, s) => n + ((soloRec[s.id] && soloRec[s.id].stars) || 0), 0);
 let id = store(SS, 'bb-id'); if (!id) { id = uid(); store(SS, 'bb-id', id); }
@@ -63,11 +66,13 @@ function connect() {
     const m = JSON.parse(e.data);
     if (m.t === 'err') { drop(); home('join'); return toast(m.msg); }
     if (m.t === 'emo') return bubble(m);
+    if (m.t === 'say') return feed(m);
+    if (m.t === 'cheer') return float(m);
     if (m.t === 's') { tries = 0; $('#net').hidden = true; until = performance.now() + m.left; const old = S; S = m; draw(old); }
   };
   w.onclose = () => { if (w !== ws || !room) return; $('#net').hidden = false; retryT = setTimeout(connect, Math.min(5000, 400 * 2 ** tries++)); };
 }
-function drop() { clearTimeout(retryT); store(SS, 'bb-now', null); room = S = null; $('#net').hidden = true; if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch {} ws = null; } }
+function drop() { clearTimeout(retryT); store(SS, 'bb-now', null); room = S = null; $('#net').hidden = true; crowdBar(); $('#feed').innerHTML = ''; if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch {} ws = null; } }
 setInterval(() => { if (!ws || ws.readyState !== 1) return; if (Date.now() - pong > 35000) return connect(); ws.send('ping'); }, 12000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && room && (!ws || ws.readyState > 1)) connect(); });
 
@@ -76,12 +81,18 @@ function setTheme(mode) {
   const cl = document.documentElement.classList;
   cl.toggle('flip', mode === 'flip');
   cl.toggle('solo', mode === 'solo');
+  cl.toggle('raid', mode === 'boss');
 }
 
 /* ---------- home & navigation ---------- */
 let mk = { mode: '1v1', units: [0, 1], count: 5, want: 'play', ...store(LS, 'bb-mk') };
+const RULE = {
+  '1v1': '答對就有分，越快越多。最後一題兩倍。',
+  '2v2': '兩隊互相扣血。每題一人當攻擊手、一人當守護者，下一題交換。兩個都對就發動合體技。先答完可以打提示給隊友。',
+  boss: '1 到 4 人一起打魔王。答對扣牠的血，答錯會被反擊。題目用完還沒打倒，牠就會逃走。',
+};
 const seg = (name, opts, on, dis) => `<div class="seg" role="group">${opts.map(([v, t]) => `<button data-${name}="${v}" aria-pressed="${on(v)}"${dis ? ' disabled' : ''}>${t}</button>`).join('')}</div>`;
-const cfgHtml = (c, dis) => `<div><label>人數</label>${seg('mode', [['1v1', '1 對 1'], ['2v2', '2 對 2']], v => v === c.mode, dis)}</div>
+const cfgHtml = (c, dis) => `<div><label>模式</label>${seg('mode', [['1v1', '1 對 1'], ['2v2', '2 對 2'], ['boss', '打魔王']], v => v === c.mode, dis)}<p class="rule">${RULE[c.mode]}</p></div>
   <div><label>題目（可以選好幾個）</label>${seg('unit', UNITS.map((u, i) => [i, u]), v => c.units.includes(v), dis)}</div>
   <div><label>題數</label>${seg('count', [[5, '5 題'], [8, '8 題']], v => v === c.count, dis)}</div>`;
 function wireCfg(get, set) {
@@ -106,27 +117,29 @@ function home(view = 'hub', code = '') {
 function renderHub() {
   const earned = totalStars(), maxStars = STAGES.length * 3;
   const rival = (me.av + 1) % ANIMALS.length;
-  app.innerHTML = `<div class="topbar hub-top"><span class="brand-pill">C++ 互動闖關 × 即時對戰</span><div class="top-r">${muteBtn()}</div></div>
+  app.innerHTML = `<div class="topbar hub-top"><div class="top-r">${muteBtn()}</div></div>
   <header class="hero">
     <div class="hero-mascots" aria-hidden="true"><span class="hm l">${av(me.av)}</span><span class="hm-vs">VS</span><span class="hm r">${av(rival)}</span></div>
     <h1>盒子對決</h1>
-    <p>單人闖關練手感，或開房跟同學 1v1、2v2 搶答！</p>
+    <p>C++ 搶答：自己闖關、跟同學對打，或一起打魔王</p>
   </header>
   <section class="modes">
     <button class="mode-card featured" data-go="stages">
-      <div class="mc-top"><span class="mc-badge">單人推薦・免配對</span><span class="mc-star">★ ${earned} / ${maxStars}</span></div>
-      <div class="mc-body"><div><h2>試玩關卡</h2><p>5 大主題立刻開玩，附即時詳解與星等挑戰</p></div><span class="mc-cta">開始試玩 →</span></div>
+      <div class="mc-top"><span class="mc-badge">自己玩</span><span class="mc-star">★ ${earned} / ${maxStars}</span></div>
+      <div class="mc-body"><div><h2>試玩關卡</h2><p>5 個主題，每題都有解說</p></div><span class="mc-cta">開始試玩 →</span></div>
+    </button>
+    <button class="mode-card raid" data-go="raid">
+      <span class="raid-txt"><h2>打魔王</h2><p>1 到 4 人合力，用 C++ 打倒牠們</p><span class="mc-star">已打倒 ${Object.keys(slain).length} / ${BOSSES.length}</span></span>
+      <span class="raid-row">${BOSSES.map((b, i) => bossArt(i, slain[i] ? '' : 'dark')).join('')}</span>
     </button>
     <div class="mode-pair">
       <button class="mode-card join" data-go="join">
-        <span class="mc-ico" aria-hidden="true">🔑</span>
         <h2>加入房間</h2>
         <p>輸入 4 位數房號加入對戰</p>
       </button>
       <button class="mode-card make" data-go="make">
-        <span class="mc-ico" aria-hidden="true">⚔️</span>
         <h2>建立房間</h2>
-        <p>自訂單元，1v1 或 2v2 開戰</p>
+        <p>選題目，1 對 1 或 2 對 2</p>
       </button>
     </div>
   </section>
@@ -154,7 +167,7 @@ function renderHub() {
     if (hr) hr.innerHTML = av((me.av + 1) % ANIMALS.length);
     app.querySelectorAll('[data-av]').forEach(x => x.setAttribute('aria-pressed', x === b));
   });
-  app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { keep(); beep([520, 0, .05]); home(b.dataset.go); });
+  app.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { keep(); beep([520, 0, .05]); if (b.dataset.go === 'raid') { mk = { ...mk, mode: 'boss' }; return home('make'); } if (b.dataset.go === 'make' && mk.mode === 'boss') mk = { ...mk, mode: '2v2' }; home(b.dataset.go); });
 }
 
 function renderStages() {
@@ -223,10 +236,10 @@ function renderJoin(code = '') {
 
 function renderMake() {
   app.innerHTML = `${topbar('', meChip())}
-  <div class="page-head"><h1>建立房間</h1><p>選好模式與單元，把 4 位數房號給對手就能對戰</p></div>
+  <div class="page-head"><h1>建立房間</h1><p>選好模式和題目，把 4 位數房號給同學</p></div>
   <section class="card stack">
     ${cfgHtml(mk)}
-    <div><label>我要</label>${seg('want', [['play', '下場比賽'], ['watch', '只當主持人']], v => v === mk.want)}</div>
+    <div><label>我要</label>${seg('want', [['play', '一起玩'], ['watch', '只當主持人']], v => v === mk.want)}</div>
     <button class="btn go wide" id="mk">開房間</button>
   </section>`;
   wireMute();
@@ -379,13 +392,14 @@ const sides = () => my().team === 1 ? [1, 0] : [0, 1];
 let key = '', mine = null, sent = false;
 function draw(old) {
   solo = null;
-  setTheme(my().team === 1 ? 'flip' : 'normal');
+  setTheme(S.mode === 'boss' ? 'boss' : my().team === 1 ? 'flip' : 'normal');
+  crowdBar();
   const k = S.phase + S.round;
   if (S.phase === 'lobby') { key = k; return lobby(old); }
   if (k !== key) {
     key = k; scrollTo(0, 0);
     if (S.phase === 'ready') { count3(); beep([440, 0], [440, 1], [440, 2]); }
-    if (S.phase === 'q') { mine = null; sent = !!my().done; question(); beep([660, 0], [880, .1]); }
+    if (S.phase === 'q') { mine = null; hintSeen = 0; sent = !!my().done; question(); beep([660, 0], [880, .1]); }
     if (S.phase === 'reveal') { reveal(); const r = S.rev.res[S.you]; if (r) r.ok ? beep([660, 0], [880, .1], [1100, .2, .2]) : beep([260, 0, .2]); }
     if (S.phase === 'end') { end(!old || old.phase !== 'reveal'); }
   } else if (S.phase === 'end') end(true);
@@ -393,38 +407,110 @@ function draw(old) {
 }
 const person = (p, kick) => `<div class="who${p.on ? '' : ' off'}${p.pid === S.you ? ' is-me' : ''}" data-p="${p.pid}">${av(p.av)}<span>${esc(p.name)}<span class="tag">${[p.pid === S.you && '你', p.host && '房主', !p.on && '離線'].filter(Boolean).join('・')}</span></span>${kick && p.pid !== S.you ? `<button class="x" data-kick="${p.pid}" aria-label="請 ${esc(p.name)} 離開">✕</button>` : ''}</div>`;
 function lobby() {
-  const m = my(), boss = isBoss(), kick = !!m.host, ok = team(0).some(p => p.on) && team(1).some(p => p.on), w = team(-1), bossP = S.players.find(p => p.pid === S.boss);
+  const m = my(), boss = isBoss(), kick = !!m.host, raid = S.mode === 'boss', ok = team(0).some(p => p.on) && (raid || team(1).some(p => p.on)), w = team(-1), bossP = S.players.find(p => p.pid === S.boss);
   app.innerHTML = `<div class="code"><span>房號</span><b>${S.code}</b><div class="code-acts"><button class="btn ghost sm" id="cp">複製邀請網址</button>${muteBtn()}</div></div>
-  <div class="sides">${sides().map(t => `<section class="side t${t}"><h2><span>${TEAM[t]}</span>${m.team === t ? '<small class="you-pill">我方</small>' : ''}</h2>${team(t).map(p => person(p, kick)).join('')}${team(t).length < S.cap ? `<button class="slot" data-to="${t}"${m.team === t ? ' disabled' : ''}>${m.team === t ? '等隊友加入' : '坐這裡'}</button>` : ''}</section>`).join('')}</div>
-  ${w.length || m.team >= 0 ? `<section class="card"><div class="row"><b>觀戰</b>${m.team >= 0 ? '<button class="btn ghost sm" data-to="-1">我要觀戰</button>' : ''}</div>${w.map(p => person(p, kick)).join('')}</section>` : ''}
+  <div class="sides${raid ? ' solo-side' : ''}">${sides().filter(t => S.cap[t]).map(t => `<section class="side t${t}"><h2><span>${teamName(t)}</span>${m.team === t ? '<small class="you-pill">我方</small>' : ''}</h2>${team(t).map(p => person(p, kick)).join('')}${team(t).length < S.cap[t] ? `<button class="slot" data-to="${t}"${m.team === t ? ' disabled' : ''}>${m.team === t ? '等隊友加入' : '坐這裡'}</button>` : ''}</section>`).join('')}${raid ? `<section class="side foe-side"><h2><span>會遇到</span></h2><div class="foe-list">${S.units.map(u => `<div>${bossArt(u)}<span>${BOSSES[u].name}</span></div>`).join('')}</div></section>` : ''}</div>
+  ${w.length || m.team >= 0 ? `<section class="card"><div class="row"><b>觀戰</b>${m.team >= 0 ? '<button class="btn ghost sm" data-to="-1">我要觀戰</button>' : ''}${quietBtn()}</div>${w.map(p => person(p, kick)).join('')}</section>` : ''}
   <section class="card stack">${cfgHtml(S, !boss)}
-  ${boss ? `<button class="btn go wide" id="st"${ok ? '' : ' disabled'}>${ok ? '開始對戰' : '兩隊都要有人才能開始'}</button>` : `<p class="muted" style="text-align:center;font-weight:700">等 ${esc(bossP ? bossP.name : '房主')} 按開始…</p>`}
+  ${boss ? `<button class="btn go wide" id="st"${ok ? '' : ' disabled'}>${ok ? (raid ? '挑戰魔王' : '開始對戰') : raid ? '要有人上場才能開始' : '兩隊都要有人才能開始'}</button>` : `<p class="muted" style="text-align:center;font-weight:700">等 ${esc(bossP ? bossP.name : '房主')} 按開始…</p>`}
   <button class="btn ghost wide sm" id="lv">離開房間</button></section>${emos()}`;
   wireMute();
   wireCfg(() => ({ mode: S.mode, units: S.units, count: S.count }), c => { if (c.units.length) send({ t: 'cfg', ...c }); });
   app.querySelectorAll('[data-to]').forEach(b => b.onclick = () => { const to = +b.dataset.to; room.want = to < 0 ? 'watch' : 'play'; store(SS, 'bb-room-' + room.code, room); send({ t: 'team', to }); });
   app.querySelectorAll('[data-kick]').forEach(b => b.onclick = () => send({ t: 'kick', pid: +b.dataset.kick }));
   if ($('#st')) $('#st').onclick = () => send({ t: 'start' });
-  $('#lv').onclick = leave; wireEmos();
+  $('#lv').onclick = leave; wireEmos(); wireQuiet();
   $('#cp').onclick = async () => { const u = `${location.origin}/?r=${S.code}`; try { await navigator.clipboard.writeText(u); toast('已複製：' + u); } catch { toast(u); } };
 }
 function leave() { const c = room && room.code; if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'leave' })); const w = ws; ws = null; if (w) w.onclose = w.onmessage = null; store(SS, 'bb-room-' + c, null); drop(); home('hub'); }
-const emos = () => `<div class="emos">${EMO.map((e, i) => `<button data-e="${i}">${e}</button>`).join('')}</div>`;
+const emos = () => my().team < 0 ? '' : `<div class="emos">${EMO.map((e, i) => `<button data-e="${i}">${e}</button>`).join('')}</div>`;
 const wireEmos = () => app.querySelectorAll('[data-e]').forEach(b => b.onclick = () => send({ t: 'emo', e: +b.dataset.e }));
 function bubble(m) { const el = app.querySelector(`[data-p="${m.pid}"]`); if (!el) return; el.querySelectorAll('.bub').forEach(x => x.remove()); const b = document.createElement('div'); b.className = 'bub'; b.textContent = EMO[m.e]; el.append(b); setTimeout(() => b.remove(), 1800); }
 
 const HUD = '<div id="hud"></div>';
+/* HP is drawn at its old value first and then moved, so a hit is visible. */
+let shown = null;
+const mate = p => `<div class="mate${p.on ? '' : ' off'}${p.pid === S.you ? ' is-me' : ''}" data-p="${p.pid}">${av(p.av)}<span>${esc(p.name)}</span>${p.pid === S.you ? '<em class="me-tag">你</em>' : ''}${p.done ? '<i class="ck" title="好了">✓</i>' : ''}${p.role && S.mode === '2v2' ? `<em class="role" title="${ROLE[p.role][1]}">${ROLE[p.role][0]}</em>` : ''}</div>`;
+const hpBar = (t, cls) => `<div class="hp ${cls}"><i data-hp="${t}" style="width:${100 * (shown ? shown[t] : S.teams[t]) / S.max[t]}%"></i></div>`;
 function hud() {
   const h = $('#hud'); if (!h || !S) return;
-  const [L, R] = sides();
-  const side = (t, pos) => `<div class="ht ${pos}"><div class="mates">${team(t).map(p => `<div class="mate${p.on ? '' : ' off'}${p.pid === S.you ? ' is-me' : ''}" data-p="${p.pid}">${av(p.av)}<span>${esc(p.name)}</span>${p.pid === S.you ? '<em class="me-tag">你</em>' : ''}${p.done ? `<i class="ck" style="font-style:normal" title="好了">✓</i>` : ''}</div>`).join('')}</div><div class="pts">${S.teams[t]}</div></div>`;
-  const a = S.teams[L], b = S.teams[R], share = a + b ? 50 + 45 * (a - b) / Math.max(150, a + b) : 50, last = S.round === S.count - 1;
-  if (!h.firstChild) h.innerHTML = '<div class="hud"><div id="h0"></div><div class="mid" id="mid"><b id="sec"></b><small></small></div><div id="h1"></div></div><div class="tug" style="margin-top:10px"><i></i></div>';
-  $('#h0').innerHTML = side(L, 'l'); $('#h1').innerHTML = side(R, 'r');
+  const [L, R] = sides(), raid = S.mode === 'boss', last = S.round === S.count - 1, mid = '<div class="mid" id="mid"><b id="sec"></b><small></small></div>';
+  if (raid) hudBoss(h, mid);
+  else {
+    const side = (t, pos) => `<div class="ht t${t} ${pos}"><div class="mates">${team(t).map(mate).join('')}</div>${S.max ? '' : `<div class="pts">${S.teams[t]}</div>`}</div>`;
+    if (!h.firstChild) h.innerHTML = `<div class="hud"><div id="h0"></div>${mid}<div id="h1"></div></div>${S.max ? `<div class="hps"><div class="hpc t${L}"><b data-n="${L}"></b>${hpBar(L, 't' + L)}</div><div class="hpc r t${R}"><b data-n="${R}"></b>${hpBar(R, 'r t' + R)}</div></div>` : '<div class="tug"><i></i></div>'}`;
+    $('#h0').innerHTML = side(L, 'l'); $('#h1').innerHTML = side(R, 'r');
+    const a = S.teams[L], b = S.teams[R], share = a + b ? 50 + 45 * (a - b) / Math.max(150, a + b) : 50;
+    requestAnimationFrame(() => { const i = h.querySelector('.tug i'); if (i) i.style.width = share + '%'; });
+  }
+  if (S.max) {
+    const to = [...S.teams];
+    h.querySelectorAll('[data-n]').forEach(b => { b.textContent = to[+b.dataset.n]; });
+    requestAnimationFrame(() => requestAnimationFrame(() => h.querySelectorAll('[data-hp]').forEach(i => { const v = to[+i.dataset.hp] / S?.max?.[+i.dataset.hp]; if (v >= 0) { i.style.width = 100 * v + '%'; i.classList.toggle('low', v <= .3); } })));
+    shown = to;
+  }
   $('#mid small').textContent = last ? '最後一題 ×2' : `第 ${S.round + 1} / ${S.count} 題`;
-  requestAnimationFrame(() => { const i = h.querySelector('.tug i'); if (i) i.style.width = share + '%'; });
   const wt = $('#wait'); if (wt) wt.textContent = waitText();
+  hints();
 }
+function hudBoss(h, mid) {
+  const b = BOSSES[S.foe];
+  if (!h.firstChild) h.innerHTML = `<div class="foe"><div id="foe-art">${bossArt(S.foe)}</div><div class="foe-r"><div class="foe-n"><b>${b.name}</b><span id="foe-tag"></span><em id="foe-hp"></em></div>${hpBar(1, 'big')}</div>${mid}</div><div class="party"><div class="mates" id="h0"></div><div class="party-hp"><span id="our-hp"></span>${hpBar(0, 'ours')}</div></div>`;
+  h.querySelector('.boss-art').classList.toggle('rage', S.rage);
+  h.querySelector('.boss-art').classList.toggle('down', S.teams[1] === 0);
+  $('#foe-tag').textContent = S.teams[1] === 0 ? '倒下了' : S.phase === 'q' && S.charge ? '正在蓄力！' : S.rage ? '生氣了' : '';
+  $('#foe-hp').textContent = `${S.teams[1]} / ${S.max[1]}`;
+  $('#our-hp').textContent = `隊伍體力 ${S.teams[0]}`;
+  $('#h0').innerHTML = team(0).map(mate).join('');
+}
+
+/* ---------- helping a teammate ---------- */
+let hintSeen = 0;
+const helpful = () => S.phase === 'q' && my().team >= 0 && team(my().team).some(p => p.pid !== S.you && p.on && !p.done);
+function hints() {
+  const el = $('#hints'); if (!el || S.phase !== 'q') return;
+  const l = S.hints || [], of = h => S.players.find(p => p.pid === h.pid) || { name: '隊友', av: 0, team: 0 };
+  el.innerHTML = l.map(h => { const p = of(h); return `<div class="hintb${h.pid === S.you ? ' own' : ''}${my().team < 0 ? ' t' + p.team : ''}">${av(p.av)}<p><b>${h.pid === S.you ? '你' : esc(p.name)}</b>${h.show ? '的答案：' : '：'}${esc(h.txt)}</p></div>`; }).join('');
+  if (l.length > hintSeen && l[l.length - 1].pid !== S.you) beep([740, 0, .07], [990, .08, .1]);
+  hintSeen = l.length;
+  const box = $('#help'); if (box) box.hidden = !helpful();
+}
+function helpBox() {
+  return S.mode === '1v1' ? '' : `<form id="help" class="help"${helpful() ? '' : ' hidden'}><b>隊友還在想，幫他一下</b><div class="help-row"><input type="text" id="ht" maxlength="40" autocomplete="off" placeholder="打一句提示，例如：i 從 0 開始" aria-label="給隊友的提示"><button class="btn sm">送出</button></div><button type="button" class="btn ghost sm" id="hs">給隊友看我的答案</button></form>`;
+}
+function wireHelp() {
+  const f = $('#help'); if (!f) return; let n = 3;
+  f.onsubmit = e => { e.preventDefault(); const i = $('#ht'), txt = i.value.trim(); if (!txt) return; send({ t: 'hint', r: S.round, txt }); i.value = ''; if (!--n) f.querySelector('.help-row').innerHTML = '<span class="hint">提示用完了（一題 3 句）</span>'; };
+  $('#hs').onclick = e => { send({ t: 'hint', r: S.round, show: true }); e.currentTarget.disabled = true; e.currentTarget.textContent = '給他看了'; };
+}
+
+/* ---------- people watching: messages and emojis in the bottom-right corner ---------- */
+function feed(m) {
+  const f = $('#feed'), d = document.createElement('div'); d.className = 'say';
+  d.innerHTML = `${av(m.av)}<p><b>${esc(m.name)}</b>${esc(m.txt)}</p>`; f.append(d);
+  while (f.children.length > 4) f.firstChild.remove();
+  setTimeout(() => d.classList.add('bye'), my().team < 0 ? 14000 : 8000); setTimeout(() => d.remove(), my().team < 0 ? 14500 : 8500);
+}
+function float(m) {
+  const f = $('#floats'); if (f.children.length > 24 || !CHEER[m.e]) return;
+  const d = document.createElement('div'); d.textContent = CHEER[m.e]; d.style.right = 4 + Math.random() * 74 + 'px'; d.style.setProperty('--sway', (Math.random() * 40 - 20 | 0) + 'px');
+  f.append(d); setTimeout(() => d.remove(), 2600);
+}
+/* Lives outside #app, so typing is not interrupted when the screen redraws. */
+function crowdBar() {
+  const b = $('#bar'), on = !!S && my().team < 0; b.hidden = !on; document.documentElement.classList.toggle('watching', on); if (!on) return;
+  if (!b.firstChild) {
+    b.innerHTML = `<div class="cheers">${CHEER.map((e, i) => `<button type="button" data-ch="${i}" aria-label="送出 ${e}">${e}</button>`).join('')}</div><div class="bar-row"><input type="text" id="bi" maxlength="40" autocomplete="off" aria-label="觀戰留言"><button class="btn sm">送出</button></div>`;
+    b.querySelectorAll('[data-ch]').forEach(x => x.onclick = () => send({ t: 'cheer', e: +x.dataset.ch }));
+    let at = 0;
+    b.onsubmit = e => { e.preventDefault(); const i = $('#bi'), txt = i.value.trim(); if (!txt) return; if (Date.now() - at < 1300) return toast('慢一點，一句一句來'); at = Date.now(); send({ t: 'say', txt }); i.value = ''; };
+  }
+  b.querySelectorAll('button,input').forEach(x => { x.disabled = S.quiet; });
+  $('#bi').placeholder = S.quiet ? '房主關掉了觀戰留言' : S.phase === 'q' ? '選手揭曉後才看得到' : '說點什麼…';
+}
+const quietBtn = () => isBoss() && (S.quiet || team(-1).some(p => p.on && p.pid !== S.you)) ? `<button class="btn ghost sm" id="qt">${S.quiet ? '開啟觀戰留言' : '關掉觀戰留言'}</button>` : '';
+const wireQuiet = () => { const b = $('#qt'); if (b) b.onclick = () => send({ t: 'quiet', on: !S.quiet }); };
+
 function waitText() { const l = S.players.filter(p => p.team >= 0 && p.on && !p.done && p.pid !== S.you); return l.length ? `還在想：${l.map(p => p.name).join('、')}` : '大家都好了'; }
 function tick() {
   const s = $('#sec'); if (!s || (!S && !solo)) return;
@@ -438,10 +524,14 @@ function tick() {
     if (!solo && hot && n && !sent && my().team >= 0) beep([980, 0, .05]);
   }
 }
-setInterval(() => { tick(); const c = $('#c3'); if (c && S) c.textContent = Math.max(1, Math.min(3, Math.ceil((until - performance.now()) / 1000))); }, 150);
+setInterval(() => { tick(); const c = $('#c3'); if (c && S) c.textContent = Math.max(1, Math.min(5, Math.ceil((until - performance.now()) / 1000))); }, 150);
 
 function count3() {
-  app.innerHTML = `<div class="count"><div class="vs">${sides().map(t => `<div>${team(t).map(p => `<div class="vs-p">${av(p.av)}<span>${esc(p.name)}${p.pid === S.you ? '（你）' : ''}</span></div>`).join('')}</div>`).join('')}</div><b id="c3">3</b><span style="font-weight:700">答對就有分，越快越多。最後一題兩倍！</span></div>`;
+  shown = null;
+  const p1 = p => `<div class="vs-p">${av(p.av)}<span>${esc(p.name)}${p.pid === S.you ? '（你）' : ''}</span></div>`;
+  app.innerHTML = S.mode === 'boss'
+    ? `<div class="count"><div class="entry">${bossArt(S.foe)}<h1>${BOSSES[S.foe].name}</h1><p>「${BOSSES[S.foe].say}」</p></div><b id="c3">5</b><div class="vs party-row">${team(0).map(p1).join('')}</div></div>`
+    : `<div class="count"><div class="vs">${sides().map(t => `<div class="vs-t t${t}"><h2>${teamName(t)}</h2>${team(t).map(p1).join('')}</div>`).join('')}</div><b id="c3">3</b><span class="vs-rule">${RULE[S.mode]}</span></div>`;
 }
 
 /* ---------- shared question renderer (multiplayer + solo) ---------- */
@@ -450,7 +540,8 @@ const initMine = q => q.k === 'table' ? Array(q.rows.flat().filter(c => c === nu
 const activeQ = () => solo ? solo.qs[solo.i].pub : S.q;
 function question() {
   const q = S.q, play = my().team >= 0;
-  app.innerHTML = `${HUD}<section class="card stack pop-in"><div class="q-meta"><span class="unit-tag">${UNITS[q.unit]}</span></div><div class="q">${q.q}</div><div id="an"></div><div id="ft"></div></section>`;
+  const role = my().role, duty = !play ? '' : S.mode === '2v2' ? { a: '⚔️ 這題你是攻擊手：答對就扣對手的血', d: '🛡️ 這題你是守護者：答對就擋掉一半傷害', ad: '⚔️🛡️ 這題你一個人：又攻又守' }[role] || '' : S.mode === 'boss' && S.charge ? '魔王在蓄力！全部答對就能打斷牠，答錯傷害兩倍' : '';
+  app.innerHTML = `${HUD}<section class="card stack pop-in"><div class="q-meta"><span class="unit-tag">${UNITS[q.unit]}</span></div>${duty ? `<p class="duty${S.mode === 'boss' ? ' warn' : ''}">${duty}</p>` : ''}<div class="q">${q.q}</div><div id="hints" aria-live="polite"></div><div id="an"></div><div id="ft"></div></section>`;
   mine = initMine(q);
   body(); foot();
   if (q.k === 'fill' && play && !sent) $('#fi').focus({ preventScroll: true });
@@ -460,7 +551,7 @@ function foot() {
   if (!solo) {
     const play = my().team >= 0;
     if (!play) { f.innerHTML = '<p class="hint">你在觀戰</p>'; return; }
-    if (sent) { f.innerHTML = `<p class="hint" style="text-align:center">送出了。<span id="wait">${esc(waitText())}</span></p>`; return; }
+    if (sent) { f.innerHTML = `<p class="hint" style="text-align:center">送出了。<span id="wait">${esc(waitText())}</span></p>${helpBox()}`; wireHelp(); return; }
   }
   f.innerHTML = `<p class="hint">${HOW[q.k]}</p><button class="btn go wide" id="ok" style="margin-top:8px">確認送出</button>`;
   ready(); $('#ok').onclick = submit;
@@ -502,22 +593,31 @@ function reveal() {
   const r = S.rev, m = my(), x = r.res[S.you], play = m.team >= 0, boss = isBoss();
   const head = play ? (x && x.ok ? `<div class="res good">答對了！<b>+${x.gain}</b></div>` : x && x.gain ? `<div class="res part">對了一部分<b>+${x.gain}</b></div>` : `<div class="res">${x && x.ms !== null ? '這題沒答對' : '時間到'}<b>+0</b></div>`)
     : `<div class="row">${S.players.filter(p => p.team >= 0).map(p => `<span><b>${esc(p.name)}</b> ${r.res[p.pid] && r.res[p.pid].ok ? '答對' : '沒答對'} +${r.res[p.pid] ? r.res[p.pid].gain : 0}</span>`).join('・')}</div>`;
-  app.innerHTML = `${HUD}<section class="card stack pop-in">${head}<div class="why">${r.why}</div>${play || boss ? `<button class="btn go wide" id="nx">${play ? '看懂了' : '下一題'}</button>` : ''}<div class="q">${S.q.q}</div><div id="an"></div></section>${emos()}`;
+  app.innerHTML = `${HUD}${battle(r.hit)}<section class="card stack pop-in">${head}${r.helped.includes(S.you) ? '<p class="duty">助攻成功！隊友看了你的提示後答對了</p>' : ''}<div class="why">${r.why}</div>${play || boss ? `<button class="btn go wide" id="nx">${play ? '看懂了' : r.over ? '看結果' : '下一題'}</button>` : ''}<div class="q">${S.q.q}</div><div id="an"></div></section>${quietBtn() ? `<div class="emos">${quietBtn()}</div>` : ''}${emos()}`;
   body($('#an'), S.q, { key: r.key }, mine);
   if ($('#nx')) $('#nx').onclick = e => { send({ t: 'next', r: S.round }); e.currentTarget.disabled = true; e.currentTarget.textContent = '等其他人…'; };
-  wireEmos();
+  wireEmos(); wireQuiet();
+}
+
+/* What this round's answers did to the HP bars. */
+function battle(h) {
+  if (!h) return '';
+  const num = n => n ? '−' + n : '0', bit = (t, c = '') => `<span class="${c}">${t}</span>`;
+  if (S.mode === 'boss') return `<section class="fight pop-in"><div class="blow t0"><b>${num(h.dmg)}</b><p>${h.dmg ? '打中魔王' : '沒打中魔王'}${h.combo ? bit(`全員答對 +${h.combo}`, 'plus') : ''}${h.broke ? bit('打斷蓄力 +40', 'plus') : ''}</p></div><div class="blow foe-b"><b>${num(h.hurt)}</b><p>${S.teams[1] === 0 ? '魔王倒下，沒有反擊' : h.hurt ? '被魔王反擊' : '沒有受傷'}</p></div></section>`;
+  return `<section class="fight pop-in">${sides().map(t => { const x = h.sides[t]; return `<div class="blow t${t}"><b>${num(x.dmg)}</b><p>${teamName(t)}${x.dmg ? '打中對手' : '沒打中'}${x.blocked ? bit('被擋掉一半', 'minus') : ''}${x.combo ? bit(team(t).length > 1 ? `合體技 +${x.combo}` : `單人加成 +${x.combo}`, 'plus') : ''}</p></div>`; }).join('')}</section>`;
 }
 
 /* ---------- end ---------- */
 function end(quiet) {
-  const m = my(), [a, b] = S.teams, w = a === b ? -1 : a > b ? 0 : 1, boss = isBoss(), log = S.logs[S.you] || [], played = log.length > 0, won = played && m.team === w;
-  if (!quiet && played) { me.games++; if (won) me.wins++; saveMe(); won ? beep([523, 0], [659, .12], [784, .24], [1046, .36, .4]) : beep([523, 0], [440, .15, .25]); }
+  const m = my(), w = S.win, raid = S.mode === 'boss', boss = isBoss(), log = S.logs[S.you] || [], played = log.length > 0, won = played && m.team === w;
+  if (!quiet && played) { if (raid) { if (won) { slain[S.foe] = 1; store(LS, 'bb-boss', slain); } } else { me.games++; if (won) me.wins++; saveMe(); } won ? beep([523, 0], [659, .12], [784, .24], [1046, .36, .4]) : beep([523, 0], [440, .15, .25]); }
   const right = log.filter(x => x.ok).length, fast = Math.min(...log.filter(x => x.ok).map(x => x.ms));
   const miss = S.review.filter(x => x.ok === false).length, open = [...app.querySelectorAll('details[open]')].map(d => d.dataset.n === undefined ? 'top' : +d.dataset.n);
-  app.innerHTML = `<div class="win"><h1>${w < 0 ? '平手！' : !played ? TEAM[w] + '獲勝' : won ? '你們贏了！'.replace('你們', S.mode === '1v1' ? '你' : '你們') : '差一點，再來！'}</h1>
+  const title = raid ? (w === 0 ? `打倒${BOSSES[S.foe].name}了！` : S.teams[0] ? `${BOSSES[S.foe].name}逃走了` : '隊伍倒下了') : '';
+  app.innerHTML = `<div class="win">${raid ? bossArt(S.foe, w === 0 ? 'down' : 'rage') : ''}<h1>${raid ? title : w < 0 ? '平手！' : !played ? teamName(w) + '獲勝' : won ? '你們贏了！'.replace('你們', S.mode === '1v1' ? '你' : '你們') : '差一點，再來！'}</h1>
    ${played ? `<p style="font-weight:700">答對 ${right} / ${log.length} 題${right ? `，最快 ${(fast / 1000).toFixed(1)} 秒` : ''}</p>` : ''}</div>
-  <div class="sides">${sides().map(t => `<section class="side t${t}"><h2><span>${TEAM[t]}</span>${m.team === t ? '<small class="you-pill">我方</small>' : ''}</h2><div class="fin">${S.teams[t]}</div>${team(t).map(p => `<div class="who${p.on ? '' : ' off'}${p.pid === S.you ? ' is-me' : ''}" data-p="${p.pid}">${av(p.av)}<span>${esc(p.name)}<span class="tag">${p.pid === S.you ? '你・' : ''}答對 ${p.right} 題・${p.score} 分</span></span></div>`).join('')}</section>`).join('')}</div>
-  <section class="card stack">${boss ? '<button class="btn go wide" id="ag">再來一場</button><button class="btn ghost wide" id="lb">換隊伍或題目</button>' : '<p class="muted" style="text-align:center;font-weight:700">等房主開下一場…</p>'}<button class="btn ghost wide sm" id="lv">離開房間</button></section>
+  <div class="sides${raid ? ' one' : ''}">${sides().filter(t => S.cap[t]).map(t => `<section class="side t${t}"><h2><span>${teamName(t)}</span>${m.team === t ? '<small class="you-pill">我方</small>' : ''}</h2><div class="fin">${S.teams[t]}<small>${S.max ? (raid ? `體力・魔王剩 ${S.teams[1]}` : '剩下的血') : '分'}</small></div>${S.combos && S.combos[t] && (raid ? team(0).length > 1 : team(t).length > 1) ? `<p class="feat">${raid ? '全員答對' : '合體技'} ${S.combos[t]} 次</p>` : ''}${team(t).map(p => `<div class="who${p.on ? '' : ' off'}${p.pid === S.you ? ' is-me' : ''}" data-p="${p.pid}">${av(p.av)}<span>${esc(p.name)}<span class="tag">${p.pid === S.you ? '你・' : ''}答對 ${p.right} 題・${p.score} 分${p.assist ? `・助攻 ${p.assist}` : ''}</span></span></div>`).join('')}</section>`).join('')}</div>
+  <section class="card stack">${boss ? `<button class="btn go wide" id="ag">${raid ? '再打一次' : '再來一場'}</button><button class="btn ghost wide" id="lb">換隊伍或題目</button>` : '<p class="muted" style="text-align:center;font-weight:700">等房主開下一場…</p>'}<button class="btn ghost wide sm" id="lv">離開房間</button></section>
   <section class="card"><details class="top"${open.includes('top') ? ' open' : ''}><summary>${played ? (miss ? `看看沒答對的 ${miss} 題` : '全部答對！看看題目') : '這場的題目'}</summary>${S.review.map((x, i) => (x.ok && miss) ? '' : `<details data-n="${i}"${open.includes(i) ? ' open' : ''}><summary>${x.ok === null ? '' : `<span class="m${x.ok ? ' g' : ''}">${x.ok ? '✓' : '✗'}</span>`}第 ${i + 1} 題</summary><div class="stack"><div class="q">${x.q.q}</div><div data-rv="${i}"></div><div class="why">${x.why}</div></div></details>`).join('')}</details></section>${emos()}`;
   S.review.forEach((x, i) => { const el = app.querySelector(`[data-rv="${i}"]`); if (el) body(el, x.q, { key: x.key }, null); });
   if (boss) { $('#ag').onclick = () => send({ t: 'start' }); $('#lb').onclick = () => send({ t: 'lobby' }); }

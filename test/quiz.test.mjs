@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { bank, prepare, drawMatch, grade, points, UNITS } from '../src/quiz.js';
+import { bank, prepare, drawMatch, grade, points, UNITS, clash, raid, describe, teamHp, raidHp } from '../src/quiz.js';
 const B = bank(), kinds = {};
 B.forEach(b => kinds[b.unit + b.k] = (kinds[b.unit + b.k] || 0) + 1);
 console.log('questions:', B.length, '| per unit:', UNITS.map((_, u) => B.filter(b => b.unit === u).length).join('/'), '|', kinds);
@@ -25,4 +25,18 @@ for (const units of [[0], [1], [2], [3], [4], [0, 1], [0, 1, 2, 3, 4]]) for (con
   }
 }
 assert.equal(points(1, 1, false), 150); assert.equal(points(1, 0, true), 200); assert.equal(points(0.5, 1, false), 0); assert.equal(points(5 / 6, 1, false), 40);
+// 2v2: guard halves the attack, both right adds a combo that cannot be blocked
+const P = (role, frac, gain = frac * 100) => ({ role, frac, gain });
+let [x, y] = clash([[P('a', 1), P('d', 1)], [P('a', 1), P('d', 0)]], false);
+assert.deepEqual([x.dmg, x.combo, x.blocked, y.dmg, y.combo, y.blocked], [150, 50, false, 50, 0, true]);
+[x, y] = clash([[P('ad', 1)], [P('a', 0), P('d', 1)]], true); assert.deepEqual([x.dmg, y.dmg], [100, 0]);   // 50 + lone bonus 25 x2
+assert.deepEqual(clash([[], []], false).map(h => h.dmg), [0, 0]);
+assert.ok(teamHp(5) >= 6 * 200 * .75 && raidHp(5) > 0);
+// boss: wrong answers hurt, a perfect round breaks the big move
+const R = { count: 5, charge: false, rage: false };
+assert.deepEqual(raid([P('', 1), P('', 0)], R, false), { atk: 50, combo: 0, broke: false, dmg: 50, hurt: 15 });
+assert.deepEqual(raid([P('', 1), P('', 1)], { ...R, charge: true }, false), { atk: 100, combo: 30, broke: true, dmg: 170, hurt: 0 });
+assert.equal(raid([P('', 0)], { ...R, charge: true }, false).hurt, 60); assert.equal(raid([], R, false).hurt, 0);
+// an answer shown to a teammate is plain text for every kind, and junk never throws
+for (const b of B) { const q = prepare(b.make(), b.unit); assert.ok(describe(q, right(q)), b.key); for (const bad of [null, undefined, {}, [], [null], 99, '__proto__', [{}]]) assert.equal(typeof describe(q, bad), 'string'); }
 console.log('quiz tests passed');
